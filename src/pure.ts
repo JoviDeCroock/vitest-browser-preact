@@ -23,7 +23,7 @@ function ensureTestIdAttribute(element: HTMLElement) {
 }
 
 function mark(locator: Locator, name: string, fn: Function) {
-	if (!locator.mark) {
+	if (!('mark' in locator) || typeof locator.mark !== 'function') {
 		return;
 	}
 
@@ -72,6 +72,8 @@ export interface ComponentRenderOptions {
 export interface RenderOptions extends ComponentRenderOptions {}
 
 const mountedContainers = new Set<HTMLElement>();
+// A wrapper still belongs to cleanup after an explicit unmount.
+const generatedContainers = new Set<HTMLElement>();
 
 let wrapperCounter = 0;
 export async function render(
@@ -92,6 +94,7 @@ export async function render(
 		const elementWrapper = document.createElement('div');
 		elementWrapper.id = `vitest-preact-wrapper-${wrapperCounter++}`;
 		container = baseElement.appendChild(elementWrapper);
+		generatedContainers.add(container);
 	}
 
 	ensureTestIdAttribute(baseElement);
@@ -126,6 +129,7 @@ export async function render(
 					? createElement(WrapperComponent, { children: newUi })
 					: newUi;
 				preactRender(wrapper, container);
+				mountedContainers.add(container);
 			});
 			await mark(locator, 'preact.rerender', renderResult.rerender);
 		},
@@ -145,9 +149,8 @@ export function cleanup(): void {
 		act(() => {
 			preactRender(null, container);
 		});
-		if (container.parentNode === document.body) {
-			document.body.removeChild(container);
-		}
 	});
 	mountedContainers.clear();
+	generatedContainers.forEach(container => container.remove());
+	generatedContainers.clear();
 }

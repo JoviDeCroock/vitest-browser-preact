@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { expect, expectTypeOf, test, vi } from 'vitest';
 import type { RenderOptions } from 'vitest-browser-preact';
-import { render } from 'vitest-browser-preact';
+import { cleanup, render } from 'vitest-browser-preact';
 import { page, userEvent } from 'vitest/browser';
 
 const HelloWorld = () => {
@@ -93,5 +93,51 @@ test('awaits unmount and runs effect cleanup', async () => {
 	expectTypeOf(screen.unmount).returns.toEqualTypeOf<Promise<void>>();
 	await screen.unmount();
 	expect(screen.container.innerHTML).toBe('');
+	expect(onCleanup).toHaveBeenCalledTimes(1);
+});
+
+test('page.render cleans up its wrapper after an explicit unmount', async () => {
+	const screen = await page.render(<HelloWorld />);
+	await screen.unmount();
+	cleanup();
+	expect(screen.container.isConnected).toBe(false);
+});
+
+test('cleanup removes generated wrappers inside a custom base element', async ({
+	onTestFinished
+}) => {
+	const baseElement = document.body.appendChild(
+		document.createElement('section')
+	);
+	onTestFinished(() => baseElement.remove());
+	const sibling = baseElement.appendChild(document.createElement('aside'));
+	const screen = await render(<HelloWorld />, { baseElement });
+	cleanup();
+	expect(baseElement.contains(screen.container)).toBe(false);
+	expect(baseElement.firstChild).toBe(sibling);
+});
+
+test('cleanup preserves a caller-owned container', async () => {
+	const container = document.body.appendChild(document.createElement('main'));
+	try {
+		await render(<HelloWorld />, { container });
+		cleanup();
+		expect(container.innerHTML).toBe('');
+		expect(container.isConnected).toBe(true);
+	} finally {
+		container.remove();
+	}
+});
+
+test('cleanup unmounts a component rendered again after unmount', async () => {
+	const onCleanup = vi.fn();
+	const Component = () => {
+		useEffect(() => onCleanup, []);
+		return <div>mounted again</div>;
+	};
+	const screen = await render(<HelloWorld />);
+	await screen.unmount();
+	await screen.rerender(<Component />);
+	cleanup();
 	expect(onCleanup).toHaveBeenCalledTimes(1);
 });
