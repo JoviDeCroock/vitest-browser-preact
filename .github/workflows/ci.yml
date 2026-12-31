@@ -6,6 +6,16 @@ on:
 
 jobs:
   test:
+    name: Preact ${{ matrix.preact }} / Vitest ${{ matrix.vitest }}
+    strategy:
+      fail-fast: false
+      matrix:
+        preact: [10, 11]
+        vitest: [4, 5]
+        include:
+          # Vitest 4.0 predates Locator.mark.
+          - preact: 10
+            vitest: '4.0.0'
     runs-on: ubuntu-24.04
 
     steps:
@@ -17,24 +27,35 @@ jobs:
           node-version: '22.12'
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v2
+        uses: pnpm/action-setup@v4
         with:
           version: 9
 
-      - name: Install dependencies
+      - name: Install locked dependencies
+        if: matrix.preact == 10 && matrix.vitest == 5
         run: pnpm install --frozen-lockfile
+
+      - name: Install alternate peer versions
+        if: matrix.preact != 10 || matrix.vitest != 5
+        run: >-
+          pnpm add --save-dev --workspace-root
+          preact@${{ matrix.preact }}
+          vitest@${{ matrix.vitest }}
+          @vitest/browser-playwright@${{ matrix.vitest }}
 
       - name: Install playwright
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Format
-        run: pnpm format:check
+      # Alternate installs rewrite package.json. Check the original files once.
+      - name: Lint and check formatting
+        if: matrix.preact == 10 && matrix.vitest == 5
+        run: pnpm lint && pnpm format:check
 
       - name: Build
         run: pnpm build
 
+      - name: Check types
+        run: pnpm exec tsc --noEmit
+
       - name: Run tests
-        run: pnpm test
+        run: pnpm exec vitest run

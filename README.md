@@ -1,40 +1,82 @@
 # Vitest Browser Preact
 
-A modern testing setup demonstrating browser-based testing for Preact components using Vitest. This project showcases how to effectively test Preact components with real browser interactions, making it perfect for testing complex UI behaviors.
+Render a Preact component in a real browser, interact with it through Vitest
+locators, and check what the user sees. Supports Preact 10 and 11 with Vitest
+4 and 5 in Browser Mode.
 
-Requires `vitest` 4.0.0 or higher.
+## Getting started
 
-## Getting Started
+If you already run Preact tests in Vitest Browser Mode, add the renderer and
+skip to [the counter test](#test-a-counter).
 
-```bash
-pnpm add vitest-browser-preact
+```sh
+pnpm add -D vitest-browser-preact
 ```
 
-### Example
+For a Preact app without Browser Mode, install Vitest and its Playwright
+provider together. Keep the provider on the same version as Vitest.
 
-```tsx
-import { render } from 'vitest-browser-preact'
-import { expect, test } from 'vitest'
+```sh
+pnpm add -D vitest @vitest/browser-playwright playwright @preact/preset-vite
+pnpm exec playwright install chromium
+```
 
-test('renders counter', async () => {
-  const screen = await render(<Counter initialCount={1} />);
-  await expect.element(screen.getByText('Count is 1')).toBeVisible();
-  await screen.getByRole('button', { name: 'Increment' }).click();
-  await expect.element(screen.getByText('Count is 2')).toBeVisible();
+In `vitest.config.ts`, enable headless Chromium. If you already have a Vite
+config with the Preact plugin, add the `test` block there instead.
+
+```ts
+import { preact } from '@preact/preset-vite';
+import { playwright } from '@vitest/browser-playwright';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [preact()],
+  test: {
+    browser: {
+      enabled: true,
+      headless: true,
+      provider: playwright(),
+      instances: [{ browser: 'chromium' }]
+    }
+  }
 });
 ```
 
-You can also fully rely on the `page` object, this library injects `.render` on the `page`
-object.
+### Test a counter
+
+Save this as `counter.test.tsx` and run `pnpm exec vitest run counter.test.tsx`.
 
 ```tsx
-import { expect, test } from 'vitest'
+import { useState } from 'preact/hooks';
+import { expect, test } from 'vitest';
+import { render } from 'vitest-browser-preact';
 
-test('renders counter', async () => {
-  const screen = await page.render(<Counter initialCount={1} />);
-  await expect.element(screen.getByText('Count is 1')).toBeVisible();
-  await screen.getByRole('button', { name: 'Increment' }).click();
-  await expect.element(screen.getByText('Count is 2')).toBeVisible();
+function Counter() {
+  const [count, setCount] = useState(0);
+  return <button onClick={() => setCount(count + 1)}>Count: {count}</button>;
+}
+
+test('increments on click', async () => {
+  const screen = await render(<Counter />);
+  const button = screen.getByRole('button');
+  await button.click();
+  await expect.element(button).toHaveTextContent('Count: 1');
+});
+```
+
+### Use page.render
+
+Importing the main entry point registers `page.render` and automatic cleanup.
+For example, replace the test above with this one, keeping the same `Counter`:
+
+```tsx
+import 'vitest-browser-preact';
+import { page } from 'vitest/browser';
+
+test('increments on click', async () => {
+  const screen = await page.render(<Counter />);
+  await screen.getByRole('button').click();
+  await expect.element(screen.getByText('Count: 1')).toBeVisible();
 });
 ```
 
@@ -80,6 +122,17 @@ const screen = await render(<MyComponent value="before" />);
 await screen.rerender(<MyComponent value="after" />);
 await screen.unmount();
 ```
+
+## Cleanup
+
+The main entry point runs `cleanup()` before each test. It unmounts the
+components and removes the wrappers created by `render`, including those
+inside a custom `baseElement`. If you supply a `container`, cleanup leaves
+that element in place. Remove it yourself when the test is finished.
+
+For manual control, import `render` and `cleanup` from
+`vitest-browser-preact/pure`. This entry point skips both automatic cleanup
+and the `page.render` extension.
 
 ## Contributing
 
